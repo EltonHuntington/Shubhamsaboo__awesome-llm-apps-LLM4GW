@@ -9,70 +9,130 @@ on:
     paths:
       - "agent_skills/**"
 
+permissions:
+  contents: read
+
 jobs:
   evals:
-    name: deterministic evals
+    name: Deterministic Script Evaluation
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
-      - name: Configure git identity for fixture repos
+          python-version: "3.12"
+
+      - name: Ensure Git is available
+        run: git --version
+
+      - name: Configure test Git identity
         run: |
-          git config --global user.email "ci@example.com"
-          git config --global user.name "ci"
-      - name: Run every skill's deterministic eval
+          git config --global user.name "skill-evals-bot"
+          git config --global user.email "skill-evals-bot@example.com"
+
+      - name: Discover and run deterministic script evaluations
+        shell: bash
         run: |
-          set -e
-          found=0
-          for t in agent_skills/evals/*/test_*.py; do
-            [ -e "$t" ] || continue
-            found=1
-            echo "== $t"
-            python3 "$t"
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=(agent_skills/evals/*/test_*.py)
+
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No test_*.py files were discovered in any direct subdirectory of agent_skills/evals"
+            exit 1
+          fi
+
+          echo "Discovered ${#files[@]} test file(s):"
+          printf '  %s\n' "${files[@]}"
+
+          for f in "${files[@]}"; do
+            echo "::group::Running ${f}"
+            python "$f"
+            echo "::endgroup::"
           done
-          [ "$found" = "1" ] || { echo "no evals found"; exit 1; }
+
+          echo "All discovered deterministic tests passed."
 
   lint:
-    name: skill lint (strict)
+    name: Strict Structure Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
-      - name: Lint every skill against the SKILL.md spec
+          python-version: "3.12"
+
+      - name: Lint every skill structure
+        shell: bash
         run: |
-          set -e
-          found=0
-          for s in agent_skills/*/SKILL.md; do
-            [ -e "$s" ] || continue
-            found=1
-            d=$(dirname "$s")
-            echo "== $d"
-            python3 agent_skills/evals/tools/skill_lint.py "$d" --strict
+          set -euo pipefail
+          shopt -s nullglob
+
+          skills=()
+          for f in agent_skills/*/SKILL.md; do
+            [ -e "$f" ] || continue
+            skills+=("$(dirname "$f")")
+            echo "Found skill description file: $f"
           done
-          [ "$found" = "1" ] || { echo "no skills found"; exit 1; }
+
+          if [ ${#skills[@]} -eq 0 ]; then
+            echo "::error::No SKILL.md files were discovered in any direct subdirectory of agent_skills"
+            exit 1
+          fi
+
+          echo "Checking ${#skills[@]} skill(s) with strict mode enabled."
+
+          for skill_dir in "${skills[@]}"; do
+            echo "::group::Linting ${skill_dir}"
+            python3 agent_skills/evals/tools/skill_lint.py "$skill_dir" --strict
+            echo "::endgroup::"
+          done
+
+          echo "All discovered skills passed the strict structure check."
 
   security-scan:
-    name: security scan
+    name: Skill Security Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
-      - name: Scan all skills for supply-chain and injection patterns
-        run: python3 agent_skills/evals/tools/skill_scanner.py agent_skills
+          python-version: "3.12"
+
+      - name: Scan skill root for security issues
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 agent_skills/evals/tools/skill_scanner.py agent_skills
 
   trigger-routing:
-    name: trigger & routing
+    name: Trigger and Routing Evaluation
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
-      - name: Positives must clear near-misses on description vocabulary
-        run: python3 agent_skills/evals/tools/run_trigger_evals.py
+          python-version: "3.12"
+
+      - name: Run trigger and routing evaluations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 agent_skills/evals/tools/run_trigger_evals.py
